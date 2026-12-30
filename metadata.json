@@ -1,0 +1,6 @@
+{
+  "name": "Ballot of the Peaks",
+  "description": "A 3D real-time civic strategy game set across Nepal's seven federal provinces with satirical megaphone rally debates, unique leader speeches, skirmish AI, a 3-mission campaign, and real-time multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

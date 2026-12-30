@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build & compiled server output
+dist/
+build/
+server.js
+*.tsbuildinfo
+
+# Test & coverage artifacts
+coverage/
+tmp/
+.cache/
+
+# Environment & local secrets
+.env*
+!.env.example
+
+# AI Studio / local workspace metadata
+.aistudio/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/

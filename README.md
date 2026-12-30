@@ -1,11 +1,32 @@
-<div align="center">
+# Ballot of the Peaks
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A 3D real-time civic strategy game set across a Himalayan diorama of Nepal's 7 federal provinces. Command campaign squads, fortify linked trench lines, manage supply convoys across river bridges and mountain passes, debate rival rallies, enact policies, and play solo, in campaign missions, or in real-time multiplayer rooms.
 
-  <h1>Built with AI Studio</h2>
+## Key Features
+- **3D Himalayan Diorama (`Three.js`)**: Slope-blended PBR terrain, procedural normal/roughness maps, swaying prayer flags, alpine grass tufts, suspension bridges, day-night lighting, and dynamic storms (monsoon, heatwave, blizzard, flash flood).
+- **Frontline Tactical Systems**:
+  - **Linked Trenches & Tier 1–3 Bunkers**: Nearby Sandbag Foxholes auto-link into fortified duckboard trenches; upgrade Foxholes and Watchposts from Tier 1 to Tier 3.
+  - **Directional Fire Arcs & Suppressive Volleys**: Garrisoned units inside linked trench networks project a 120° fire arc (+32% morale punch) and fire automatic suppressive volleys when 2+ allies share a network.
+  - **Watchpost Recon Cones**: Rotating radar cones spot and tag rival squads across the bright map.
+  - **Supply Convoys, Escorts & Choke Points**: Automated trucks carry supplies from depots to provinces; assign combat escorts, fortify bridges for a +25% express speed boost, and track routes and choke points via the minimap `Routes` overlay.
+- **Multiplayer & AI**: Server-authoritative WebSocket rooms (`server.ts`) with strict command validation, custom flags, coalitions, referendums, and 4 AI difficulty tiers.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Development
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+```bash
+npm install
+npm run dev
+```
 
-</div>
+## Verification & Production Build
+
+```bash
+npm run lint
+npm run build
+npm start
+```
+
+## Controls
+- **WASD / Arrow Keys**: Pan camera · **Q / E**: Rotate · **Scroll**: Zoom
+- **Left-Click / Drag**: Select units or buildings · **Right-Click**: Move, gather, build, debate, or escort friendly convoys
+- **1–9**: Build structures · **M**: Sentiment/Logistics heatmap · **C**: Diplomacy · **T**: Policy Tree · **V**: Camera mode · **P**: Pause · **G**: Field Manual
