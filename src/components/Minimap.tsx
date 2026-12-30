@@ -250,24 +250,47 @@ export const Minimap: React.FC<MinimapProps> = ({
     ctx.strokeRect(rx, ry, rw, rh);
   }, [snapshot, selfFactionId, cameraRect, showSupplyOverlay]);
 
-  const handlePointer = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const nx = (e.clientX - rect.left) / rect.width;
-    const nz = (e.clientY - rect.top) / rect.height;
+  const draggingRef = useRef(false);
+
+  const jumpFromClientPos = (canvas: HTMLCanvasElement, clientX: number, clientY: number) => {
+    const rect = canvas.getBoundingClientRect();
+    const nx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const nz = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
     const wx = nx * PLAYABLE_HALF_W * 2 - PLAYABLE_HALF_W;
     const wz = nz * PLAYABLE_HALF_D * 2 - PLAYABLE_HALF_D;
     onJump(wx, wz);
   };
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    draggingRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    jumpFromClientPos(e.currentTarget, e.clientX, e.clientY);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!draggingRef.current) return;
+    jumpFromClientPos(e.currentTarget, e.clientX, e.clientY);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    draggingRef.current = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
   return (
-    <div className="overflow-hidden rounded-lg border border-[#f5f2eb]/20 bg-[#111820]/90 p-1 shadow-lg">
+    <div className="overflow-hidden rounded-lg border border-[#f5f2eb]/16 bg-[#111820]/94 p-1 shadow-lg">
       <canvas
         ref={canvasRef}
         width={W}
         height={H}
-        onClick={handlePointer}
-        className="block cursor-pointer rounded"
-        title="Click to jump camera"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        className="block cursor-crosshair touch-none rounded"
+        title="Click or drag to pan camera"
       />
       <div className="mt-1 flex items-center justify-between gap-2 px-1 text-[10px] text-[#f5f2eb]/70">
         {showSupplyOverlay ? (

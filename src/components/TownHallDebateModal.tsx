@@ -1,4 +1,4 @@
-import { MessageSquareQuote, ShieldCheck, Sparkles, Tv } from 'lucide-react';
+import { Flame, MessageSquareQuote, ShieldCheck, Tv } from 'lucide-react';
 import type { ActiveTownHall, DebateChoiceStyle } from '../game/types';
 
 interface TownHallDebateModalProps {
@@ -9,10 +9,10 @@ interface TownHallDebateModalProps {
   onAnswer: (debateId: string, style: DebateChoiceStyle) => void;
 }
 
-const STYLE_META: Record<DebateChoiceStyle, { badge: string; accent: string; Icon: typeof Sparkles }> = {
-  facts: { badge: 'Policy Facts', accent: '#6cb8ff', Icon: ShieldCheck },
-  wit: { badge: 'Sharp Wit', accent: '#f4c84d', Icon: Sparkles },
-  promise: { badge: 'Bold Pledge', accent: '#7ce0a8', Icon: MessageSquareQuote },
+const STYLE_META: Record<DebateChoiceStyle, { badge: string; accent: string; Icon: typeof Flame }> = {
+  facts: { badge: 'Policy facts', accent: '#6cb8ff', Icon: ShieldCheck },
+  wit: { badge: 'Sharp wit', accent: '#f4c84d', Icon: Flame },
+  promise: { badge: 'Bold pledge', accent: '#7ce0a8', Icon: MessageSquareQuote },
 };
 
 export function TownHallDebateModal({
@@ -27,19 +27,19 @@ export function TownHallDebateModal({
   const playerPct = Math.round((debate.playerEnthusiasm / total) * 100);
 
   return (
-    <div className="pointer-events-auto fixed bottom-40 left-1/2 z-40 w-[min(94vw,680px)] -translate-x-1/2 rounded-xl border border-[#f4c84d]/55 bg-[#111922] p-4 shadow-2xl">
+    <div className="pointer-events-auto fixed bottom-40 left-1/2 z-40 w-[min(94vw,680px)] -translate-x-1/2 rounded-xl border border-[#f4c84d]/50 bg-[#111922]/96 p-4 shadow-2xl">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded bg-[#c93f32] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-white">
-            <Tv className="h-3 w-3" />
-            Live Town Hall
-          </span>
-          <span className="text-[12px] font-semibold text-[#f5f2eb]">{debate.provinceName}</span>
+        <div className="flex items-center gap-2 text-xs">
+          <Tv className="h-3.5 w-3.5 shrink-0 text-[#e86f5f]" />
+          <span className="font-semibold text-[#e86f5f]">Live Town Hall</span>
+          <span className="text-white/30" aria-hidden="true">·</span>
+          <span className="font-semibold text-[#f5f2eb]">{debate.provinceName}</span>
+          <span className="text-white/30" aria-hidden="true">·</span>
           <span className="font-mono-num text-[11px] text-[#9fb0c2]">
             Round {debate.round}/{debate.totalRounds}
           </span>
         </div>
-        <div className="font-mono-num text-[12px] font-semibold text-[#f4c84d]">
+        <div className="font-mono-num text-xs font-semibold text-[#f4c84d]">
           {remaining}s left
         </div>
       </div>
@@ -50,7 +50,7 @@ export function TownHallDebateModal({
           <span style={{ color: playerColorHex }}>
             {playerName} · <span className="font-mono-num">{Math.round(debate.playerEnthusiasm)}</span>
           </span>
-          <span className="text-[10px] uppercase tracking-[0.14em] text-[#9fb0c2]">Crowd Enthusiasm</span>
+          <span className="font-normal text-[#9fb0c2]">Crowd enthusiasm</span>
           <span style={{ color: debate.rivalColorHex }}>
             <span className="font-mono-num">{Math.round(debate.rivalEnthusiasm)}</span> · {debate.rivalName}
           </span>
@@ -68,7 +68,7 @@ export function TownHallDebateModal({
       </div>
 
       {debate.lastFeedback && (
-        <div className="mb-2.5 rounded border border-white/10 bg-[#192431] px-2.5 py-1.5 text-[12px] text-[#d8e3ee]">
+        <div className="mb-2.5 rounded border border-white/10 bg-[#192431] px-2.5 py-1.5 text-xs text-[#d8e3ee]">
           {debate.lastFeedback}
         </div>
       )}
@@ -86,13 +86,13 @@ export function TownHallDebateModal({
               key={opt.style}
               type="button"
               onClick={() => onAnswer(debate.id, opt.style)}
-              className="group flex cursor-pointer flex-col items-start rounded-lg border border-white/15 bg-[#17222e] p-2.5 text-left transition hover:border-[#f4c84d]/75 hover:bg-[#1e2c3b]"
+              className="group flex cursor-pointer flex-col items-start rounded-lg border border-white/14 bg-[#17222e] p-2.5 text-left transition hover:border-[#f4c84d]/70 hover:bg-[#1e2c3b]"
             >
-              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em]" style={{ color: meta.accent }}>
-                <Icon className="h-3.5 w-3.5" />
-                {meta.badge}
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: meta.accent }}>
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{meta.badge}</span>
               </div>
-              <div className="mb-1 text-[12px] font-semibold text-[#f5f2eb] group-hover:text-[#f4c84d]">
+              <div className="mb-1 text-xs font-semibold text-[#f5f2eb] group-hover:text-[#f4c84d]">
                 {opt.label}
               </div>
               <div className="text-[11px] leading-snug text-[#a9b9ca]">

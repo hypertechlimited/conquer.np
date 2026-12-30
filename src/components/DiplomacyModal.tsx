@@ -210,6 +210,20 @@ export const DiplomacyModal: React.FC<DiplomacyModalProps> = ({
                             {trust > 0 ? `+${trust}` : trust}
                           </span>
                         </div>
+                        <div
+                          className="relative mt-1.5 h-1.5 w-40 overflow-hidden rounded-full bg-[#f5f2eb]/12"
+                          title={`Trust rating: ${trust} (-100 hostile to +100 allied)`}
+                        >
+                          <div className="absolute left-1/2 top-0 h-full w-px bg-[#f5f2eb]/35" />
+                          <div
+                            className="absolute top-0 h-full transition-all duration-200"
+                            style={{
+                              left: trust >= 0 ? '50%' : `${50 + Math.max(-50, trust * 0.5)}%`,
+                              width: `${Math.min(50, Math.abs(trust) * 0.5)}%`,
+                              backgroundColor: att.color,
+                            }}
+                          />
+                        </div>
                       </div>
                     </div>
 

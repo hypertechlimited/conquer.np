@@ -28,8 +28,23 @@ import {
   RIVAL_BOT_NAMES,
 } from './game/config';
 import { BOT_FLAG_PRESETS, loadSavedFlagDesign, saveFlagDesign } from './game/flags';
-import { MultiplayerClient } from './game/network';
+import {
+  loadSavedMpServerUrl,
+  MultiplayerClient,
+  saveMpServerUrl,
+} from './game/network';
 import { applyCommand, createMatchState, stepSimulation, type CreateFactionInput } from './game/simulation';
+import {
+  clearSavedSoloMatch,
+  loadAudioPrefs,
+  loadCompletedMissions,
+  loadSavedSoloMatch,
+  saveAudioPrefs,
+  saveCompletedMissions,
+  saveSoloMatch,
+  type SavedSoloMatch,
+} from './game/storage';
+import { voiceBarks, type VoiceBarkEvent } from './game/voice';
 import type {
   ArchetypeId,
   BuildingType,
@@ -42,20 +57,11 @@ import type {
   PolicyId,
   ProvinceId,
   RoomState,
+  WeatherType,
 } from './game/types';
 
-const PROGRESS_STORAGE_KEY = 'ballot_peaks_completed_missions';
-
-function loadCompletedMissions(): number[] {
-  try {
-    const raw = localStorage.getItem(PROGRESS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'number') : [];
-  } catch {
-    return [];
-  }
-}
+export type StartingWeatherOption = 'dynamic' | 'clear' | 'monsoon' | 'blizzard';
+export type { SavedSoloMatch };
 
 export default function App() {
   const [phase, setPhase] = useState<'menu' | 'playing'>('menu');
@@ -81,6 +87,16 @@ export default function App() {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [mpError, setMpError] = useState<string | null>(null);
+  const [customServerUrl, setCustomServerUrl] = useState<string>(loadSavedMpServerUrl);
+  const [touchOrderMode, setTouchOrderMode] = useState<'select' | 'order'>('select');
+
+  const handleCustomServerUrlChange = useCallback((url: string) => {
+    setCustomServerUrl(url);
+    saveMpServerUrl(url);
+    setMpError(null);
+    mpClientRef.current?.disconnect();
+    setWsConnected(false);
+  }, []);
 
   // HUD controls
   const [selection, setSelection] = useState<SelectionSummary>({
@@ -102,9 +118,19 @@ export default function App() {
   const [cmdError, setCmdError] = useState<string | null>(null);
   const cmdErrorTimerRef = useRef<number | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
-  const [muted, setMuted] = useState(false);
-  const [musicMuted, setMusicMuted] = useState(false);
+  const [muted, setMuted] = useState(() => loadAudioPrefs().muted);
+  const [musicMuted, setMusicMuted] = useState(() => loadAudioPrefs().musicMuted);
+  const [voiceMuted, setVoiceMuted] = useState(() => loadAudioPrefs().voiceMuted);
+  const [voiceCaption, setVoiceCaption] = useState<VoiceBarkEvent | null>(null);
+  const voiceCaptionTimerRef = useRef<number | null>(null);
   const [musicMood, setMusicMood] = useState<MusicMood>('calm');
+  const [savedMatch, setSavedMatch] = useState<SavedSoloMatch | null>(loadSavedSoloMatch);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const saveNoticeTimerRef = useRef<number | null>(null);
+  const [controlGroups, setControlGroups] = useState<Record<number, string[]>>({});
+  const controlGroupsRef = useRef<Record<number, string[]>>({});
+  controlGroupsRef.current = controlGroups;
+  const idleCycleRef = useRef(0);
   const [trophyProgress, setTrophyProgress] = useState<TrophyProgressData>(loadTrophyProgress);
   const [trophyToast, setTrophyToast] = useState<TrophyDef | null>(null);
   const trophyToastTimerRef = useRef<number | null>(null);
@@ -112,6 +138,9 @@ export default function App() {
   const [spottedLabels, setSpottedLabels] = useState<ProjectedSpottedLabel[]>([]);
   const [cameraRect, setCameraRect] = useState({ x: 0, z: 0, spanX: 30, spanZ: 20 });
   const cameraJumpRef = useRef<CameraTargetRef | null>(null);
+  const selectRequestRef = useRef<{ unitIds: string[]; jump?: boolean } | null>(null);
+  const selectionRef = useRef<SelectionSummary>(selection);
+  selectionRef.current = selection;
 
   // Per-match trophy tracking refs
   const awardedMatchIdsRef = useRef<Set<string>>(new Set());
@@ -143,17 +172,45 @@ export default function App() {
 
   const lastUiSyncRef = useRef(0);
   const simAccumRef = useRef(0);
-  const lastSkirmishCfgRef = useRef<{ difficulty: Difficulty; rivalCount: number; victoryTarget: number }>({
+  const lastSkirmishCfgRef = useRef<{
+    difficulty: Difficulty;
+    rivalCount: number;
+    victoryTarget: number;
+    startingWeather: StartingWeatherOption;
+  }>({
     difficulty: 'standard',
     rivalCount: 2,
     victoryTarget: 5,
+    startingWeather: 'dynamic',
   });
+
+  // Subscribe to voice bark events for live subtitle captions
+  useEffect(() => {
+    return voiceBarks.subscribe((ev) => {
+      setVoiceCaption(ev);
+      if (voiceCaptionTimerRef.current) clearTimeout(voiceCaptionTimerRef.current);
+      voiceCaptionTimerRef.current = window.setTimeout(() => {
+        setVoiceCaption((cur) => (cur?.id === ev.id ? null : cur));
+        voiceCaptionTimerRef.current = null;
+      }, 4200);
+    });
+  }, []);
 
   // Persist mission win (solo or joint-ticket coalition)
   useEffect(() => {
     const isWinner =
       uiSnapshot?.winnerFactionId === selfFactionId ||
       Boolean(uiSnapshot?.winnerCoalitionIds?.includes(selfFactionId));
+    if (
+      uiSnapshot?.phase === 'ended' &&
+      !isMultiplayer &&
+      savedMatch &&
+      savedMatch.snapshot.matchId === uiSnapshot.matchId
+    ) {
+      clearSavedSoloMatch();
+      setSavedMatch(null);
+    }
+
     if (
       uiSnapshot?.phase === 'ended' &&
       uiSnapshot.mode === 'campaign' &&
@@ -163,24 +220,31 @@ export default function App() {
       setCompletedMissions((prev) => {
         if (prev.includes(uiSnapshot.missionId!)) return prev;
         const next = [...prev, uiSnapshot.missionId!];
-        try {
-          localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // ignore quota
-        }
+        saveCompletedMissions(next);
         return next;
       });
     }
   }, [
     uiSnapshot?.phase,
     uiSnapshot?.mode,
+    uiSnapshot?.matchId,
     uiSnapshot?.missionId,
     uiSnapshot?.winnerFactionId,
     uiSnapshot?.winnerCoalitionIds,
+    isMultiplayer,
+    savedMatch,
     selfFactionId,
   ]);
 
-  // Start Nepali folk soundtrack on first gesture & clean up on unmount
+  // Hydrate persisted audio prefs & start Nepali folk soundtrack on first gesture
+  useEffect(() => {
+    gameAudio.setMuted(muted);
+    gameAudio.setMusicMuted(musicMuted);
+    voiceBarks.setGlobalMuted(muted);
+    voiceBarks.setMuted(voiceMuted);
+    saveAudioPrefs({ muted, musicMuted, voiceMuted });
+  }, [muted, musicMuted, voiceMuted]);
+
   useEffect(() => {
     const unlock = () => {
       gameAudio.startSoundtrack();
@@ -189,8 +253,11 @@ export default function App() {
     return () => {
       window.removeEventListener('pointerdown', unlock);
       gameAudio.stopSoundtrack();
+      voiceBarks.cancel();
       if (cmdErrorTimerRef.current) clearTimeout(cmdErrorTimerRef.current);
       if (trophyToastTimerRef.current) clearTimeout(trophyToastTimerRef.current);
+      if (voiceCaptionTimerRef.current) clearTimeout(voiceCaptionTimerRef.current);
+      if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     };
   }, []);
 
@@ -274,11 +341,147 @@ export default function App() {
     }
   }, [phase, uiSnapshot, selfFactionId, completedMissions, showTrophyToast]);
 
-  // Global keyboard shortcuts (H dock, M heatmap, C diplomacy, T policies, V camera mode, P pause, Esc close all)
+  const showSaveNotice = useCallback((msg: string) => {
+    setSaveNotice(msg);
+    if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
+    saveNoticeTimerRef.current = window.setTimeout(() => {
+      setSaveNotice(null);
+      saveNoticeTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  const handleSaveMatch = useCallback(() => {
+    if (isMultiplayer || !snapshotRef.current || snapshotRef.current.phase !== 'active') return;
+    const saved = saveSoloMatch(snapshotRef.current, selfFactionId);
+    if (saved) {
+      setSavedMatch(saved);
+      showSaveNotice('Match saved');
+    } else {
+      showCmdError('Unable to save match in browser storage.');
+    }
+  }, [isMultiplayer, selfFactionId, showCmdError, showSaveNotice]);
+
+  const handleResumeSavedMatch = useCallback(() => {
+    const saved = loadSavedSoloMatch();
+    if (!saved) {
+      setSavedMatch(null);
+      return;
+    }
+    snapshotRef.current = saved.snapshot;
+    setUiSnapshot({ ...saved.snapshot });
+    setSelfFactionId(saved.selfFactionId || 'player_0');
+    setIsMultiplayer(false);
+    setBuildMode(null);
+    setSpeechTargetMode(null);
+    setCameraMode('free');
+    setPaused(false);
+    setSimSpeed(1);
+    setControlGroups({});
+    matchTrackRef.current = {
+      deflectedScandal: false,
+      pactsSigned: 0,
+      monsoonCaptures: 0,
+      prevOwnedIds: new Set(
+        saved.snapshot.provinces
+          .filter((p) => p.ownerFactionId === (saved.selfFactionId || 'player_0'))
+          .map((p) => p.id)
+      ),
+    };
+    gameAudio.startSoundtrack();
+    setPhase('playing');
+  }, []);
+
+  const handleQuickSelect = useCallback(
+    (target: 'idle' | 'squads' | 'hero' | { group: number }) => {
+      const snap = snapshotRef.current;
+      if (!snap) return;
+      const ownUnits = snap.units.filter((u) => u.factionId === selfFactionId);
+      if (target === 'idle') {
+        const idle = ownUnits.filter((u) => u.type === 'volunteer' && u.state === 'idle');
+        if (idle.length === 0) {
+          showCmdError('No idle volunteers right now.');
+          return;
+        }
+        const pick = idle[idleCycleRef.current % idle.length];
+        idleCycleRef.current++;
+        selectRequestRef.current = { unitIds: [pick.id], jump: true };
+      } else if (target === 'squads') {
+        const squads = ownUnits.filter((u) => u.type !== 'volunteer');
+        if (squads.length === 0) {
+          showCmdError('No rally squads available yet.');
+          return;
+        }
+        selectRequestRef.current = { unitIds: squads.map((u) => u.id), jump: true };
+      } else if (target === 'hero') {
+        const hero = ownUnits.find((u) => u.type === 'hero');
+        if (!hero) {
+          showCmdError('Leader is not on the field.');
+          return;
+        }
+        selectRequestRef.current = { unitIds: [hero.id], jump: true };
+      } else {
+        const saved = controlGroupsRef.current[target.group] ?? [];
+        const valid = saved.filter((id) => ownUnits.some((u) => u.id === id));
+        if (valid.length === 0) {
+          showCmdError(`Group F${target.group} is empty (Shift+F${target.group} to assign).`);
+          return;
+        }
+        selectRequestRef.current = { unitIds: valid, jump: true };
+      }
+    },
+    [selfFactionId, showCmdError]
+  );
+
+  const handleAssignControlGroup = useCallback(
+    (groupNum: number) => {
+      const ids = selectionRef.current.unitIds;
+      if (ids.length === 0) {
+        showCmdError(`Select units first, then Shift+F${groupNum}.`);
+        return;
+      }
+      setControlGroups((prev) => ({ ...prev, [groupNum]: [...ids] }));
+      showSaveNotice(`Assigned ${ids.length} to F${groupNum}`);
+    },
+    [showCmdError, showSaveNotice]
+  );
+
+  const handleFilterUnitType = useCallback((unitType: string) => {
+    const snap = snapshotRef.current;
+    if (!snap) return;
+    const idSet = new Set(selectionRef.current.unitIds);
+    const filtered = snap.units
+      .filter((u) => idSet.has(u.id) && u.type === unitType)
+      .map((u) => u.id);
+    if (filtered.length > 0) {
+      selectRequestRef.current = { unitIds: filtered, jump: false };
+    }
+  }, []);
+
+  // Global keyboard shortcuts (H dock, M heatmap, C diplomacy, T policies, V camera mode, P pause, F1-F4 squads, Tab idle, Esc close all)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (phase !== 'playing') return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === 'F1' || e.code === 'F2' || e.code === 'F3' || e.code === 'F4') {
+        e.preventDefault();
+        const grp = Number(e.code.slice(1));
+        if (e.shiftKey) {
+          handleAssignControlGroup(grp);
+        } else {
+          handleQuickSelect({ group: grp });
+        }
+        return;
+      }
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        const snap = snapshotRef.current;
+        if (!snap) return;
+        const hasIdle = snap.units.some(
+          (u) => u.factionId === selfFactionId && u.type === 'volunteer' && u.state === 'idle'
+        );
+        handleQuickSelect(hasIdle ? 'idle' : 'hero');
+        return;
+      }
       if (e.code === 'KeyH') {
         setDockCollapsed((v) => !v);
       } else if (e.code === 'KeyM') {
@@ -301,7 +504,7 @@ export default function App() {
         setDiplomacyOpen((v) => !v);
       } else if (e.code === 'KeyV') {
         setCameraMode((m) => (m === 'free' ? 'follow' : m === 'follow' ? 'director' : 'free'));
-      } else if (e.code === 'KeyG') {
+      } else if (e.code === 'KeyG' || e.key === '?') {
         setGuideOpen((v) => !v);
       } else if (e.code === 'KeyP' && !isMultiplayer) {
         setPaused((p) => !p);
@@ -326,7 +529,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, isMultiplayer, selfFactionId, showCmdError]);
+  }, [phase, isMultiplayer, selfFactionId, showCmdError, handleQuickSelect, handleAssignControlGroup]);
 
   // Cleanup WS client on unmount
   useEffect(() => {
@@ -373,12 +576,17 @@ export default function App() {
         onStatus: (c) => setWsConnected(c),
       });
     }
-    await mpClientRef.current.connect();
+    await mpClientRef.current.connect(customServerUrl || undefined);
     return mpClientRef.current;
-  }, [showCmdError]);
+  }, [showCmdError, customServerUrl]);
 
   const handleStartSkirmish = useCallback(
-    (cfg: { difficulty: Difficulty; rivalCount: number; victoryTarget: number }) => {
+    (cfg: {
+      difficulty: Difficulty;
+      rivalCount: number;
+      victoryTarget: number;
+      startingWeather: StartingWeatherOption;
+    }) => {
       lastSkirmishCfgRef.current = cfg;
       const factions: CreateFactionInput[] = [
         {
@@ -409,6 +617,10 @@ export default function App() {
         victoryTarget: cfg.victoryTarget,
         factions,
       });
+      if (cfg.startingWeather !== 'dynamic') {
+        match.weather = cfg.startingWeather as WeatherType;
+        match.weatherRemainingSec = cfg.startingWeather === 'clear' ? 110 : 75;
+      }
       snapshotRef.current = match;
       setUiSnapshot({ ...match });
       setSelfFactionId('player_0');
@@ -418,6 +630,7 @@ export default function App() {
       setCameraMode('free');
       setPaused(false);
       setSimSpeed(1);
+      setControlGroups({});
       matchTrackRef.current = { deflectedScandal: false, pactsSigned: 0, monsoonCaptures: 0, prevOwnedIds: new Set() };
       gameAudio.startSoundtrack();
       setPhase('playing');
@@ -472,6 +685,7 @@ export default function App() {
       setCameraMode('free');
       setPaused(false);
       setSimSpeed(1);
+      setControlGroups({});
       matchTrackRef.current = { deflectedScandal: false, pactsSigned: 0, monsoonCaptures: 0, prevOwnedIds: new Set() };
       gameAudio.startSoundtrack();
       setPhase('playing');
@@ -538,6 +752,27 @@ export default function App() {
     [selfFactionId, handleCommand]
   );
 
+  const handleVoiceBark = useCallback(
+    (ev: {
+      factionId: string;
+      colorHex: string;
+      text?: string;
+      kind: 'speech1' | 'speech2' | 'rally';
+    }) => {
+      const snap = snapshotRef.current;
+      const fac = snap?.factions.find((f) => f.id === ev.factionId);
+      if (!fac) return;
+      voiceBarks.speak({
+        archetypeId: fac.archetypeId,
+        kind: ev.kind,
+        speakerName: fac.name,
+        color: ev.colorHex || fac.colorHex,
+        priority: ev.factionId === selfFactionId,
+      });
+    },
+    [selfFactionId]
+  );
+
   const handleExitToMenu = useCallback(() => {
     setPhase('menu');
     setMenuTab('home');
@@ -547,6 +782,8 @@ export default function App() {
     setPolicyOpen(false);
     setDiplomacyOpen(false);
     setCmdError(null);
+    setVoiceCaption(null);
+    voiceBarks.cancel();
     snapshotRef.current = null;
     setUiSnapshot(null);
     if (isMultiplayer) {
@@ -585,7 +822,10 @@ export default function App() {
         heatmapLens={heatmapLens}
         cameraMode={cameraMode}
         paused={paused}
+        touchOrderMode={touchOrderMode}
         cameraJumpRef={cameraJumpRef}
+        selectRequestRef={selectRequestRef}
+        onVoiceBark={phase === 'playing' ? handleVoiceBark : undefined}
         onCommand={handleCommand}
         onSelectionChange={setSelection}
         onCancelModes={() => {
@@ -612,26 +852,41 @@ export default function App() {
           completedMissions={completedMissions}
           trophyProgress={trophyProgress}
           musicMuted={musicMuted}
+          voiceMuted={voiceMuted}
           onToggleMusic={() => {
             const next = !musicMuted;
             gameAudio.setMusicMuted(next);
             setMusicMuted(next);
             if (!next) gameAudio.startSoundtrack();
           }}
+          onToggleVoice={() => {
+            const next = !voiceMuted;
+            voiceBarks.setMuted(next);
+            setVoiceMuted(next);
+          }}
           onOpenGuide={() => setGuideOpen(true)}
           onStartSkirmish={handleStartSkirmish}
           onStartCampaign={handleStartCampaign}
+          hasSavedMatch={Boolean(savedMatch)}
+          savedMatchLabel={
+            savedMatch
+              ? `${savedMatch.snapshot.mode === 'campaign' ? 'Campaign' : 'Skirmish'} · ${Math.floor(savedMatch.snapshot.elapsedSec)}s`
+              : undefined
+          }
+          onResumeSavedMatch={handleResumeSavedMatch}
           room={room}
           selfPlayerId={selfFactionId}
           wsConnected={wsConnected}
           mpError={mpError}
+          customServerUrl={customServerUrl}
+          onCustomServerUrlChange={handleCustomServerUrlChange}
           onCreateRoom={async (target) => {
             setMpError(null);
             try {
               const cli = await ensureMpClient();
               cli.createRoom(playerName.trim() || 'Host', selectedArchetype, target, flagDesign);
-            } catch {
-              setMpError('Unable to reach multiplayer server. Try again.');
+            } catch (err) {
+              setMpError(err instanceof Error ? err.message : 'Unable to reach multiplayer server. Try again.');
             }
           }}
           onJoinRoom={async (code) => {
@@ -639,8 +894,8 @@ export default function App() {
             try {
               const cli = await ensureMpClient();
               cli.joinRoom(code, playerName.trim() || 'Challenger', selectedArchetype, flagDesign);
-            } catch {
-              setMpError('Unable to reach multiplayer server. Try again.');
+            } catch (err) {
+              setMpError(err instanceof Error ? err.message : 'Unable to reach multiplayer server. Try again.');
             }
           }}
           onUpdateMpPlayer={(patch) => mpClientRef.current?.updatePlayer(patch)}
@@ -668,10 +923,16 @@ export default function App() {
           paused={paused}
           simSpeed={simSpeed}
           isMultiplayer={isMultiplayer}
+          touchOrderMode={touchOrderMode}
+          onTouchOrderModeChange={setTouchOrderMode}
           musicMuted={musicMuted}
+          voiceMuted={voiceMuted}
+          voiceCaption={voiceCaption}
           musicMood={musicMood}
           dockCollapsed={dockCollapsed}
           muted={muted}
+          saveNotice={saveNotice}
+          controlGroups={controlGroups}
           trophyToast={trophyToast}
           cameraRect={cameraRect}
           provinceLabels={provinceLabels}
@@ -680,6 +941,7 @@ export default function App() {
           onToggleMute={() => {
             const next = !muted;
             gameAudio.setMuted(next);
+            voiceBarks.setGlobalMuted(next);
             setMuted(next);
           }}
           onToggleMusic={() => {
@@ -688,6 +950,14 @@ export default function App() {
             setMusicMuted(next);
             if (!next) gameAudio.startSoundtrack();
           }}
+          onToggleVoice={() => {
+            const next = !voiceMuted;
+            voiceBarks.setMuted(next);
+            setVoiceMuted(next);
+          }}
+          onSaveMatch={!isMultiplayer ? handleSaveMatch : undefined}
+          onQuickSelect={handleQuickSelect}
+          onAssignControlGroup={handleAssignControlGroup}
           onCycleCameraMode={() =>
             setCameraMode((m) => (m === 'free' ? 'follow' : m === 'follow' ? 'director' : 'free'))
           }
@@ -709,6 +979,7 @@ export default function App() {
           }}
           onOpenGuide={() => setGuideOpen(true)}
           onTriggerSpeech={handleTriggerSpeech}
+          onFilterUnitType={handleFilterUnitType}
           onCommand={handleCommand}
           cmdError={cmdError}
           onJumpCamera={(x, z) => {

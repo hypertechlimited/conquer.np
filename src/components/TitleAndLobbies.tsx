@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Trophy, Lock, Music2, VolumeX, HelpCircle } from 'lucide-react';
+import { Trophy, Lock, Music2, VolumeX, HelpCircle, Mic, MicOff, Play } from 'lucide-react';
 import {
   RARITY_STYLES,
   TROPHY_DEFS,
@@ -11,6 +11,10 @@ import {
   CAMPAIGN_MISSIONS,
   FACTION_PALETTE,
 } from '../game/config';
+import {
+  normalizeMpServerUrl,
+  resolveMpServerUrl,
+} from '../game/network';
 import type { ArchetypeId, Difficulty, FlagDesign, RoomState } from '../game/types';
 import { FlagBadge } from './FlagBadge';
 import { FlagCustomizer } from './FlagCustomizer';
@@ -29,15 +33,27 @@ interface TitleAndLobbiesProps {
   completedMissions: number[];
   trophyProgress: TrophyProgressData;
   musicMuted: boolean;
+  voiceMuted: boolean;
   onToggleMusic: () => void;
+  onToggleVoice: () => void;
   onOpenGuide: () => void;
-  onStartSkirmish: (cfg: { difficulty: Difficulty; rivalCount: number; victoryTarget: number }) => void;
+  onStartSkirmish: (cfg: {
+    difficulty: Difficulty;
+    rivalCount: number;
+    victoryTarget: number;
+    startingWeather: 'dynamic' | 'clear' | 'monsoon' | 'blizzard';
+  }) => void;
   onStartCampaign: (missionId: number) => void;
+  hasSavedMatch?: boolean;
+  savedMatchLabel?: string;
+  onResumeSavedMatch?: () => void;
   // Multiplayer props
   room: RoomState | null;
   selfPlayerId: string | null;
   wsConnected: boolean;
   mpError: string | null;
+  customServerUrl: string;
+  onCustomServerUrlChange: (url: string) => void;
   onCreateRoom: (victoryTarget: number) => void;
   onJoinRoom: (code: string) => void;
   onUpdateMpPlayer: (patch: { archetypeId?: ArchetypeId; ready?: boolean; flagDesign?: FlagDesign }) => void;
@@ -59,14 +75,21 @@ export const TitleAndLobbies: React.FC<TitleAndLobbiesProps> = ({
   completedMissions,
   trophyProgress,
   musicMuted,
+  voiceMuted,
   onToggleMusic,
+  onToggleVoice,
   onOpenGuide,
   onStartSkirmish,
   onStartCampaign,
+  hasSavedMatch,
+  savedMatchLabel,
+  onResumeSavedMatch,
   room,
   selfPlayerId,
   wsConnected,
   mpError,
+  customServerUrl,
+  onCustomServerUrlChange,
   onCreateRoom,
   onJoinRoom,
   onUpdateMpPlayer,
@@ -78,11 +101,37 @@ export const TitleAndLobbies: React.FC<TitleAndLobbiesProps> = ({
   const [difficulty, setDifficulty] = useState<Difficulty>('standard');
   const [rivalCount, setRivalCount] = useState<number>(2);
   const [victoryTarget, setVictoryTarget] = useState<number>(5);
+  const [startingWeather, setStartingWeather] = useState<'dynamic' | 'clear' | 'monsoon' | 'blizzard'>('dynamic');
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
+  const [serverDraft, setServerDraft] = useState(customServerUrl);
+  const [serverFormOpen, setServerFormOpen] = useState(false);
+  const [serverInputError, setServerInputError] = useState<string | null>(null);
+
+  const mpResolution = resolveMpServerUrl(customServerUrl);
+  const mpConfigured = Boolean(mpResolution.url);
 
   const isHost = Boolean(room && selfPlayerId && room.hostPlayerId === selfPlayerId);
   const selfRoomPlayer = room?.players.find((p) => p.playerId === selfPlayerId);
+
+  const handleSaveServerUrl = () => {
+    const trimmed = serverDraft.trim();
+    if (!trimmed) {
+      setServerInputError(null);
+      onCustomServerUrlChange('');
+      setServerFormOpen(false);
+      return;
+    }
+    const check = normalizeMpServerUrl(trimmed);
+    if (!check.url) {
+      setServerInputError(check.error || 'Invalid server URL.');
+      return;
+    }
+    setServerInputError(null);
+    setServerDraft(check.url);
+    onCustomServerUrlChange(check.url);
+    setServerFormOpen(false);
+  };
 
   const copyCode = () => {
     if (!room) return;
@@ -93,71 +142,98 @@ export const TitleAndLobbies: React.FC<TitleAndLobbiesProps> = ({
 
   if (tab === 'home') {
     return (
-      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-8 md:p-12">
-        <div className="max-w-xl">
-          <p className="text-xs font-medium tracking-wider text-[#f4c84d]">
-            Himal · Pahad · Terai · 7 Provinces
-          </p>
-          <h1 className="font-display mt-2 text-balance text-5xl font-bold tracking-tight text-[#111820] drop-shadow-[0_1px_12px_rgba(255,255,255,0.75)] md:text-6xl">
-            Ballot of the Peaks
-          </h1>
-          <p className="mt-3 max-w-md rounded-md bg-[#111820]/80 px-4 py-2.5 text-sm leading-relaxed text-[#f5f2eb]/92">
-            Gather civic goodwill, raise rally stages, and win Nepal&apos;s seven provinces through megaphone debates and signature speeches.
-          </p>
-
-          <div className="pointer-events-auto mt-6 flex flex-wrap items-center gap-3">
-            <button
-              onClick={() => onTabChange('skirmish')}
-              className="rounded-md bg-[#d14b34] px-6 py-3 text-sm font-semibold text-[#f5f2eb] shadow-md transition-colors hover:bg-[#b83f2a] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Skirmish vs AI
-            </button>
+      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-5 sm:p-8 md:p-10">
+        {/* Clean top bar: region note + unboxed secondary navigation */}
+        <header className="flex items-center justify-between gap-4">
+          <div className="text-xs font-medium text-[#111820]/75 drop-shadow-[0_1px_6px_rgba(255,255,255,0.8)] whitespace-nowrap">
+            Nepal · 7 Federal Provinces
+          </div>
+          <nav className="pointer-events-auto flex items-center gap-4 sm:gap-5 text-xs sm:text-sm font-semibold text-[#111820] drop-shadow-[0_1px_8px_rgba(255,255,255,0.85)]">
             <button
               onClick={() => onTabChange('campaign')}
-              className="rounded-md bg-[#111820]/90 px-5 py-3 text-sm font-semibold text-[#f5f2eb] border border-[#f5f2eb]/20 transition-colors hover:bg-[#1c2836] whitespace-nowrap shrink-0 cursor-pointer"
+              className="hover:text-[#b83f2a] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Campaign (3 Missions)
+              Campaign
             </button>
             <button
               onClick={() => onTabChange('multiplayer')}
-              className="rounded-md bg-[#111820]/90 px-5 py-3 text-sm font-semibold text-[#f5f2eb] border border-[#f5f2eb]/20 transition-colors hover:bg-[#1c2836] whitespace-nowrap shrink-0 cursor-pointer"
+              className="hover:text-[#b83f2a] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Multiplayer Room
+              Multiplayer
             </button>
             <button
               onClick={() => onTabChange('trophies')}
-              className="flex items-center gap-2 rounded-md bg-[#111820]/90 px-4 py-3 text-sm font-semibold text-[#f4c84d] border border-[#f4c84d]/35 transition-colors hover:bg-[#1c2836] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 hover:text-[#b83f2a] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Trophy className="h-4 w-4" />
-              <span>
-                Trophies ({trophyProgress.unlockedIds.length}/{TROPHY_DEFS.length})
+              <Trophy className="h-3.5 w-3.5 text-[#a16c00]" />
+              <span className="font-mono-num">
+                {trophyProgress.unlockedIds.length}/{TROPHY_DEFS.length}
               </span>
             </button>
             <button
               onClick={onOpenGuide}
-              className="flex items-center gap-1.5 rounded-md bg-[#111820]/90 px-4 py-3 text-sm font-semibold text-[#6cb8ff] border border-[#6cb8ff]/35 transition-colors hover:bg-[#1c2836] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 hover:text-[#b83f2a] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <HelpCircle className="h-4 w-4" />
-              <span>How to Play</span>
+              <HelpCircle className="h-3.5 w-3.5" />
+              <span>Guide</span>
             </button>
+          </nav>
+        </header>
+
+        {/* Sunlit open-air hero block: title, unboxed subtitle, one primary CTA */}
+        <div className="max-w-lg pb-4 sm:pb-6">
+          <h1 className="font-display text-balance text-5xl font-bold tracking-tight text-[#111820] drop-shadow-[0_2px_18px_rgba(255,255,255,0.85)] sm:text-6xl">
+            Ballot of the Peaks
+          </h1>
+          <p className="mt-2.5 max-w-sm text-sm sm:text-base leading-relaxed font-medium text-[#1b2733] drop-shadow-[0_1px_10px_rgba(255,255,255,0.9)]">
+            Command rallies across the Himal, Pahad, and Terai to win Nepal&apos;s seven provinces.
+          </p>
+
+          <div className="pointer-events-auto mt-5 flex flex-wrap items-center gap-4">
+            <button
+              onClick={() => onTabChange('skirmish')}
+              className="rounded-md bg-[#d14b34] px-6 py-3 text-sm font-semibold text-[#f5f2eb] shadow-lg transition-colors hover:bg-[#b83f2a] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Play Skirmish
+            </button>
+            {hasSavedMatch && onResumeSavedMatch && (
+              <button
+                onClick={onResumeSavedMatch}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#111820]/90 px-4 py-3 text-sm font-semibold text-[#f5f2eb] shadow-md transition-colors hover:bg-[#1c2836] whitespace-nowrap shrink-0 cursor-pointer"
+                title={savedMatchLabel ? `Resume ${savedMatchLabel}` : 'Resume saved solo match'}
+              >
+                <Play className="h-4 w-4 text-[#7ce0a8]" />
+                <span>Resume{savedMatchLabel ? ` · ${savedMatchLabel}` : ''}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-[#111820]/80 font-medium">
-          <span>Fictionalized satirical civic archetypes · Non-partisan tabletop diorama</span>
+        {/* Quiet bottom utility strip */}
+        <footer className="flex flex-wrap items-center justify-between gap-3 text-xs font-medium text-[#111820]/80 drop-shadow-[0_1px_6px_rgba(255,255,255,0.75)]">
+          <span>Fictionalized civic strategy diorama</span>
           <div className="pointer-events-auto flex items-center gap-4">
-            <span className="hidden md:inline">
-              WS Pan · Scroll Zoom · Space Home · V Director
+            <span className="hidden lg:inline text-[#111820]/70">
+              WASD Pan · Scroll Zoom · Space HQ
             </span>
             <button
-              onClick={onToggleMusic}
-              className="flex items-center gap-1.5 rounded bg-[#111820]/85 px-2.5 py-1 text-[11px] font-medium text-[#f5f2eb] hover:bg-[#111820] cursor-pointer"
+              onClick={onToggleVoice}
+              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[#111820] hover:bg-[#111820]/10 whitespace-nowrap cursor-pointer"
+              aria-label={voiceMuted ? 'Enable voices' : 'Mute voices'}
             >
-              {musicMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Music2 className="h-3.5 w-3.5 text-[#f4c84d]" />}
-              <span>{musicMuted ? 'Music Off' : 'Folk Synth On'}</span>
+              {voiceMuted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+              <span>{voiceMuted ? 'Voices off' : 'Voices'}</span>
+            </button>
+            <button
+              onClick={onToggleMusic}
+              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[#111820] hover:bg-[#111820]/10 whitespace-nowrap cursor-pointer"
+              aria-label={musicMuted ? 'Enable music' : 'Mute music'}
+            >
+              {musicMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Music2 className="h-3.5 w-3.5" />}
+              <span>{musicMuted ? 'Music off' : 'Folk music'}</span>
             </button>
           </div>
-        </div>
+        </footer>
       </div>
     );
   }
@@ -301,10 +377,35 @@ export const TitleAndLobbies: React.FC<TitleAndLobbiesProps> = ({
                     </div>
                   </div>
                 </div>
+                <div>
+                  <div className="text-xs font-semibold text-[#f5f2eb]/70 mb-1.5">Starting Weather</div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {([
+                      { id: 'dynamic', label: 'Auto' },
+                      { id: 'clear', label: 'Clear' },
+                      { id: 'monsoon', label: 'Monsoon' },
+                      { id: 'blizzard', label: 'Blizzard' },
+                    ] as const).map((w) => (
+                      <button
+                        key={w.id}
+                        onClick={() => setStartingWeather(w.id)}
+                        className={`rounded py-2 text-[11px] font-medium cursor-pointer ${
+                          startingWeather === w.id
+                            ? 'bg-[#6cb8ff] text-[#111820]'
+                            : 'bg-[#f5f2eb]/8 text-[#f5f2eb]/80 hover:bg-[#f5f2eb]/14'
+                        }`}
+                      >
+                        {w.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <button
-                onClick={() => onStartSkirmish({ difficulty, rivalCount, victoryTarget })}
+                onClick={() =>
+                  onStartSkirmish({ difficulty, rivalCount, victoryTarget, startingWeather })
+                }
                 className="w-full rounded-md bg-[#d14b34] py-3 text-sm font-semibold text-[#f5f2eb] transition-colors hover:bg-[#b83f2a] cursor-pointer"
               >
                 Start Skirmish Match
@@ -351,73 +452,163 @@ export const TitleAndLobbies: React.FC<TitleAndLobbiesProps> = ({
 
         {/* MULTIPLAYER TAB */}
         {tab === 'multiplayer' && !room && (
-          <div className="mt-5 grid gap-6 md:grid-cols-2">
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#f5f2eb]/70 mb-1.5">Display Name</label>
-                <input
-                  value={playerName}
-                  onChange={(e) => onPlayerNameChange(e.target.value)}
-                  maxLength={20}
-                  placeholder="Your Campaign Name"
-                  className="w-full rounded-md border border-[#f5f2eb]/18 bg-[#0b1117] px-3 py-2 text-sm text-[#f5f2eb] focus:border-[#d14b34] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <div className="text-xs font-semibold text-[#f5f2eb]/70 mb-1.5">Archetype</div>
-                <div className="grid grid-cols-2 gap-2">
-                  {ARCHETYPE_LIST.map((aid) => (
-                    <button
-                      key={aid}
-                      onClick={() => onArchetypeChange(aid)}
-                      className={`rounded border px-3 py-2 text-left text-xs cursor-pointer ${
-                        selectedArchetype === aid
-                          ? 'border-[#d14b34] bg-[#d14b34]/20 text-[#f5f2eb]'
-                          : 'border-[#f5f2eb]/12 bg-[#f5f2eb]/4 text-[#f5f2eb]/75'
-                      }`}
-                    >
-                      {ARCHETYPES[aid].title}
-                    </button>
-                  ))}
+          <div className="mt-5 space-y-4">
+            {!mpConfigured && (
+              <div className="rounded-lg border border-[#f4c84d]/35 bg-[#f4c84d]/10 p-4 text-xs text-[#f5f2eb]/88">
+                <div className="font-semibold text-[#f4c84d]">
+                  Static Host Mode · Solo Modes Ready
                 </div>
-              </div>
-
-              <FlagCustomizer value={flagDesign} onChange={onFlagDesignChange} compact />
-
-              <button
-                onClick={() => onCreateRoom(victoryTarget)}
-                className="w-full rounded-md bg-[#d14b34] py-3 text-sm font-semibold text-[#f5f2eb] hover:bg-[#b83f2a] cursor-pointer"
-              >
-                Create Room (Up to 4 Players)
-              </button>
-            </div>
-
-            <div className="flex flex-col justify-between rounded-lg border border-[#f5f2eb]/12 bg-[#f5f2eb]/4 p-5">
-              <div>
-                <h3 className="font-display text-lg font-bold text-[#f5f2eb]">Join With Room Code</h3>
-                <p className="mt-1 text-xs text-[#f5f2eb]/70">
-                  Enter a friend&apos;s 4-character room code to enter their real-time Nepal election match.
+                <p className="mt-1 leading-relaxed text-[#f5f2eb]/76">
+                  This site is running on static hosting without a live WebSocket backend. Skirmish vs AI and the 3-Mission Campaign run directly in your browser. To join online rooms, configure an external game server URL below or set <span className="font-mono text-[#f5f2eb]">VITE_MP_SERVER_URL</span> in GitHub Actions.
                 </p>
-                <div className="mt-4 flex gap-2">
-                  <input
-                    value={joinCode}
-                    onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4))}
-                    placeholder="AB12"
-                    className="font-mono-num w-36 rounded-md border border-[#f5f2eb]/20 bg-[#0b1117] px-3 py-2.5 text-center text-lg font-semibold tracking-widest text-[#f5f2eb] focus:border-[#f4c84d] focus:outline-none"
-                  />
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button
-                    onClick={() => onJoinRoom(joinCode)}
-                    disabled={joinCode.length !== 4}
-                    className="flex-1 rounded-md bg-[#f4c84d] px-4 py-2.5 text-sm font-semibold text-[#111820] disabled:opacity-40 cursor-pointer"
+                    onClick={() => onTabChange('skirmish')}
+                    className="rounded-md bg-[#d14b34] px-3.5 py-2 text-xs font-semibold text-[#f5f2eb] hover:bg-[#b83f2a] whitespace-nowrap cursor-pointer"
                   >
-                    Join Room
+                    Play Skirmish vs AI
+                  </button>
+                  <button
+                    onClick={() => setServerFormOpen((v) => !v)}
+                    className="rounded-md border border-[#f5f2eb]/20 bg-[#f5f2eb]/8 px-3.5 py-2 text-xs font-medium text-[#f5f2eb] hover:bg-[#f5f2eb]/14 whitespace-nowrap cursor-pointer"
+                  >
+                    {serverFormOpen ? 'Hide Server Settings' : 'Connect Custom Server'}
                   </button>
                 </div>
-                {mpError && <p className="mt-3 text-xs text-[#f27b67]">{mpError}</p>}
               </div>
-              <div className="mt-6 text-[11px] text-[#f5f2eb]/55">
-                {wsConnected ? 'Connected to live game server' : 'Connecting to live game server when you create or join'}
+            )}
+
+            {(mpConfigured || serverFormOpen) && (
+              <div className="rounded-lg border border-[#f5f2eb]/12 bg-[#f5f2eb]/4 px-4 py-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[#f5f2eb]/70">
+                    Server:{' '}
+                    <span className="font-mono text-[#f5f2eb]/92">
+                      {mpResolution.url ?? 'Not configured'}
+                    </span>
+                    {mpResolution.source === 'custom' && ' · Custom'}
+                    {mpResolution.source === 'env' && ' · Configured'}
+                    {mpResolution.source === 'same_host' && ' · Local Host'}
+                  </span>
+                  <button
+                    onClick={() => {
+                      setServerDraft(customServerUrl || mpResolution.url || '');
+                      setServerInputError(null);
+                      setServerFormOpen((v) => !v);
+                    }}
+                    className="text-[11px] font-medium text-[#6cb8ff] hover:underline whitespace-nowrap cursor-pointer"
+                  >
+                    {serverFormOpen ? 'Close' : 'Change Server'}
+                  </button>
+                </div>
+                {serverFormOpen && (
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <input
+                      value={serverDraft}
+                      onChange={(e) => setServerDraft(e.target.value)}
+                      placeholder="wss://your-server.example.com/ws"
+                      className="min-w-[220px] flex-1 rounded-md border border-[#f5f2eb]/20 bg-[#0b1117] px-3 py-2 font-mono text-xs text-[#f5f2eb] focus:border-[#f4c84d] focus:outline-none"
+                    />
+                    <button
+                      onClick={handleSaveServerUrl}
+                      className="rounded-md bg-[#f4c84d] px-3.5 py-2 text-xs font-semibold text-[#111820] hover:bg-[#eab833] whitespace-nowrap cursor-pointer"
+                    >
+                      Save URL
+                    </button>
+                    {customServerUrl && (
+                      <button
+                        onClick={() => {
+                          setServerDraft('');
+                          setServerInputError(null);
+                          onCustomServerUrlChange('');
+                          setServerFormOpen(false);
+                        }}
+                        className="rounded-md border border-[#f5f2eb]/18 px-3 py-2 text-xs text-[#f5f2eb]/75 hover:bg-[#f5f2eb]/10 whitespace-nowrap cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    {serverInputError && (
+                      <p className="w-full text-[11px] text-[#f27b67]">{serverInputError}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid gap-6 md:grid-cols-2">
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#f5f2eb]/70 mb-1.5">Display Name</label>
+                  <input
+                    value={playerName}
+                    onChange={(e) => onPlayerNameChange(e.target.value)}
+                    maxLength={20}
+                    placeholder="Your Campaign Name"
+                    className="w-full rounded-md border border-[#f5f2eb]/18 bg-[#0b1117] px-3 py-2 text-sm text-[#f5f2eb] focus:border-[#d14b34] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <div className="text-xs font-semibold text-[#f5f2eb]/70 mb-1.5">Archetype</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {ARCHETYPE_LIST.map((aid) => (
+                      <button
+                        key={aid}
+                        onClick={() => onArchetypeChange(aid)}
+                        className={`rounded border px-3 py-2 text-left text-xs cursor-pointer ${
+                          selectedArchetype === aid
+                            ? 'border-[#d14b34] bg-[#d14b34]/20 text-[#f5f2eb]'
+                            : 'border-[#f5f2eb]/12 bg-[#f5f2eb]/4 text-[#f5f2eb]/75'
+                        }`}
+                      >
+                        {ARCHETYPES[aid].title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <FlagCustomizer value={flagDesign} onChange={onFlagDesignChange} compact />
+
+                <button
+                  onClick={() => onCreateRoom(victoryTarget)}
+                  disabled={!mpConfigured}
+                  className="w-full rounded-md bg-[#d14b34] py-3 text-sm font-semibold text-[#f5f2eb] hover:bg-[#b83f2a] disabled:opacity-40 cursor-pointer"
+                >
+                  Create Room (Up to 4 Players)
+                </button>
+              </div>
+
+              <div className="flex flex-col justify-between rounded-lg border border-[#f5f2eb]/12 bg-[#f5f2eb]/4 p-5">
+                <div>
+                  <h3 className="font-display text-lg font-bold text-[#f5f2eb]">Join With Room Code</h3>
+                  <p className="mt-1 text-xs text-[#f5f2eb]/70">
+                    Enter a friend&apos;s 4-character room code to enter their real-time Nepal election match.
+                  </p>
+                  <div className="mt-4 flex gap-2">
+                    <input
+                      value={joinCode}
+                      onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4))}
+                      placeholder="AB12"
+                      className="font-mono-num w-36 rounded-md border border-[#f5f2eb]/20 bg-[#0b1117] px-3 py-2.5 text-center text-lg font-semibold tracking-widest text-[#f5f2eb] focus:border-[#f4c84d] focus:outline-none"
+                    />
+                    <button
+                      onClick={() => onJoinRoom(joinCode)}
+                      disabled={joinCode.length !== 4 || !mpConfigured}
+                      className="flex-1 rounded-md bg-[#f4c84d] px-4 py-2.5 text-sm font-semibold text-[#111820] disabled:opacity-40 cursor-pointer"
+                    >
+                      Join Room
+                    </button>
+                  </div>
+                  {mpError && <p className="mt-3 text-xs text-[#f27b67]">{mpError}</p>}
+                </div>
+                <div className="mt-6 text-[11px] text-[#f5f2eb]/55">
+                  {wsConnected
+                    ? 'Connected to live game server'
+                    : mpConfigured
+                    ? 'Connects to live game server when you create or join'
+                    : 'Solo modes work without a server · Set a wss:// server for online rooms'}
+                </div>
               </div>
             </div>
           </div>
@@ -605,8 +796,8 @@ export const TitleAndLobbies: React.FC<TitleAndLobbiesProps> = ({
                         </div>
                       </div>
                       <span
-                        className="text-[9px] font-semibold uppercase tracking-wide shrink-0"
-                        style={{ color: unlocked ? st.color : 'rgba(245,242,235,0.4)' }}
+                        className="text-[10px] font-medium shrink-0"
+                        style={{ color: unlocked ? st.color : 'rgba(245,242,235,0.45)' }}
                       >
                         {st.label}
                       </span>

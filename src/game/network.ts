@@ -1,5 +1,97 @@
 import type { ArchetypeId, CommandPayload, FlagDesign, MatchSnapshot, RoomState } from './types';
 
+export const MP_SERVER_STORAGE_KEY = 'ballot_peaks_mp_server_url';
+
+export interface MpServerResolution {
+  url: string | null;
+  source: 'custom' | 'env' | 'same_host' | 'none';
+  isStaticHost: boolean;
+}
+
+export function isStaticHosting(): boolean {
+  if (import.meta.env.VITE_STATIC_BUILD === 'true') return true;
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return host.endsWith('.github.io') || host === 'github.io';
+}
+
+export function loadSavedMpServerUrl(): string {
+  try {
+    return localStorage.getItem(MP_SERVER_STORAGE_KEY)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveMpServerUrl(url: string): void {
+  try {
+    const trimmed = url.trim();
+    if (!trimmed) {
+      localStorage.removeItem(MP_SERVER_STORAGE_KEY);
+    } else {
+      localStorage.setItem(MP_SERVER_STORAGE_KEY, trimmed);
+    }
+  } catch {
+    // ignore storage quota / privacy mode
+  }
+}
+
+export function normalizeMpServerUrl(raw: string): { url: string | null; error?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { url: null };
+  let parsed: URL;
+  try {
+    const withProto = /^wss?:\/\//i.test(trimmed)
+      ? trimmed
+      : /^https?:\/\//i.test(trimmed)
+      ? trimmed.replace(/^http/i, 'ws')
+      : `wss://${trimmed}`;
+    parsed = new URL(withProto);
+  } catch {
+    return { url: null, error: 'Enter a valid server address (e.g. wss://your-server.example.com/ws).' };
+  }
+  if (parsed.protocol !== 'wss:' && parsed.protocol !== 'ws:') {
+    return { url: null, error: 'Server URL must use wss:// or ws:// protocol.' };
+  }
+  if (typeof window !== 'undefined' && window.location.protocol === 'https:' && parsed.protocol === 'ws:') {
+    return { url: null, error: 'Secure HTTPS sites require a wss:// server URL.' };
+  }
+  if (!parsed.pathname || parsed.pathname === '/') {
+    parsed.pathname = '/ws';
+  }
+  return { url: parsed.toString() };
+}
+
+export function resolveMpServerUrl(customUrl?: string): MpServerResolution {
+  const staticHost = isStaticHosting();
+  const rawCustom = (customUrl ?? loadSavedMpServerUrl()).trim();
+  if (rawCustom) {
+    const norm = normalizeMpServerUrl(rawCustom);
+    if (norm.url) {
+      return { url: norm.url, source: 'custom', isStaticHost: staticHost };
+    }
+  }
+
+  const envUrl = String(import.meta.env.VITE_MP_SERVER_URL ?? '').trim();
+  if (envUrl) {
+    const norm = normalizeMpServerUrl(envUrl);
+    if (norm.url) {
+      return { url: norm.url, source: 'env', isStaticHost: staticHost };
+    }
+  }
+
+  if (staticHost || typeof window === 'undefined') {
+    return { url: null, source: 'none', isStaticHost: true };
+  }
+
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return {
+    url: `${proto}//${window.location.host}/ws`,
+    source: 'same_host',
+    isStaticHost: false,
+  };
+}
+
 export interface NetworkCallbacks {
   onRoomJoined: (room: RoomState, selfPlayerId: string, token: string) => void;
   onRoomState: (room: RoomState) => void;
@@ -16,23 +108,66 @@ export class MultiplayerClient {
   private roomCode: string | null = null;
   private intentionalClose = false;
   private reconnectTimer: number | null = null;
+  private activeUrl: string | null = null;
 
   constructor(cb: NetworkCallbacks) {
     this.cb = cb;
   }
 
-  connect(): Promise<void> {
+  connect(overrideUrl?: string): Promise<void> {
     this.intentionalClose = false;
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    const resolution = resolveMpServerUrl(overrideUrl);
+    if (!resolution.url) {
+      this.cb.onStatus(false);
+      return Promise.reject(
+        new Error('No multiplayer server is configured on this static host.')
+      );
+    }
+
+    if (
+      this.ws &&
+      this.ws.readyState === WebSocket.OPEN &&
+      this.activeUrl === resolution.url
+    ) {
       return Promise.resolve();
     }
+
+    if (this.ws && this.activeUrl !== resolution.url) {
+      this.disconnect();
+      this.intentionalClose = false;
+    }
+
+    const url = resolution.url;
+    this.activeUrl = url;
+
     return new Promise((resolve, reject) => {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws`;
-      const ws = new WebSocket(url);
+      let settled = false;
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(url);
+      } catch {
+        this.cb.onStatus(false);
+        reject(new Error('Invalid multiplayer server URL.'));
+        return;
+      }
       this.ws = ws;
 
+      const timeoutId = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
+          this.cb.onStatus(false);
+          reject(new Error('Connection timed out reaching multiplayer server.'));
+        }
+      }, 6500);
+
       ws.onopen = () => {
+        clearTimeout(timeoutId);
+        settled = true;
         this.cb.onStatus(true);
         if (this.roomCode && this.token) {
           ws.send(JSON.stringify({ type: 'room:join', code: this.roomCode, token: this.token }));
@@ -65,15 +200,24 @@ export class MultiplayerClient {
       };
 
       ws.onerror = () => {
+        clearTimeout(timeoutId);
         this.cb.onStatus(false);
-        reject(new Error('WebSocket connection failed'));
+        if (!settled) {
+          settled = true;
+          reject(new Error('WebSocket connection failed'));
+        }
       };
 
       ws.onclose = () => {
+        clearTimeout(timeoutId);
         this.cb.onStatus(false);
+        if (!settled) {
+          settled = true;
+          reject(new Error('Unable to reach multiplayer server.'));
+        }
         if (!this.intentionalClose && this.roomCode) {
           this.reconnectTimer = window.setTimeout(() => {
-            this.connect().catch(() => {});
+            this.connect(this.activeUrl ?? undefined).catch(() => {});
           }, 1800);
         }
       };
@@ -127,5 +271,6 @@ export class MultiplayerClient {
     }
     this.ws?.close();
     this.ws = null;
+    this.activeUrl = null;
   }
 }

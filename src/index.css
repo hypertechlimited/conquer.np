@@ -46,27 +46,7 @@
   background: rgba(245, 242, 235, 0.36);
 }
 
-@keyframes ticker-scroll {
-  0% {
-    transform: translateX(0%);
-  }
-  100% {
-    transform: translateX(-50%);
-  }
-}
-
-.animate-ticker {
-  display: flex;
-  width: max-content;
-  animation: ticker-scroll 34s linear infinite;
-}
-
-.animate-ticker:hover {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-ticker {
-    animation: none;
-  }
+:focus-visible {
+  outline: 2px solid #f4c84d;
+  outline-offset: 2px;
 }

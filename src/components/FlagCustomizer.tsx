@@ -28,8 +28,8 @@ export function FlagCustomizer({ value, onChange, compact = false }: FlagCustomi
     <div className={`rounded-lg border border-white/15 bg-[#121a22] ${compact ? 'p-3' : 'p-4'}`}>
       <div className="mb-3 flex items-center justify-between gap-2">
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#f4c84d]">
-            Faction Flag & Party Symbol
+          <div className="text-xs font-semibold text-[#f4c84d]">
+            Faction Flag &amp; Party Symbol
           </div>
           {!compact && (
             <div className="text-[12px] text-[#b4c2d0]">
@@ -50,7 +50,7 @@ export function FlagCustomizer({ value, onChange, compact = false }: FlagCustomi
       <div className={`flex ${compact ? 'flex-col gap-3 sm:flex-row sm:items-center' : 'flex-col gap-4 md:flex-row md:items-start'}`}>
         <div className="flex flex-col items-center gap-1.5 rounded border border-white/10 bg-[#0c1218] p-2.5">
           <FlagBadge design={value} width={compact ? 112 : 144} height={compact ? 70 : 90} />
-          <div className="text-[10px] uppercase tracking-[0.14em] text-[#8ea0b2]">
+          <div className="text-[11px] capitalize text-[#8ea0b2]">
             {value.pattern} · {PARTY_SYMBOLS.find((s) => s.id === value.symbol)?.label}
           </div>
         </div>
@@ -58,8 +58,8 @@ export function FlagCustomizer({ value, onChange, compact = false }: FlagCustomi
         <div className="flex-1 space-y-2.5">
           <div className="flex flex-wrap items-center gap-3">
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9fb0c2]">
-                Field Color
+              <div className="mb-1 text-[11px] font-medium text-[#9fb0c2]">
+                Field color
               </div>
               <div className="flex items-center gap-1.5">
                 {FLAG_PRIMARY_SWATCHES.map((hex) => {
@@ -81,8 +81,8 @@ export function FlagCustomizer({ value, onChange, compact = false }: FlagCustomi
             </div>
 
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9fb0c2]">
-                Symbol & Trim
+              <div className="mb-1 text-[11px] font-medium text-[#9fb0c2]">
+                Symbol &amp; trim
               </div>
               <div className="flex items-center gap-1.5">
                 {FLAG_ACCENT_SWATCHES.map((hex) => {
@@ -105,8 +105,8 @@ export function FlagCustomizer({ value, onChange, compact = false }: FlagCustomi
           </div>
 
           <div>
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9fb0c2]">
-              Banner Pattern
+            <div className="mb-1 text-[11px] font-medium text-[#9fb0c2]">
+              Banner pattern
             </div>
             <div className="flex flex-wrap gap-1.5">
               {FLAG_PATTERNS.map((p) => {
@@ -130,8 +130,8 @@ export function FlagCustomizer({ value, onChange, compact = false }: FlagCustomi
           </div>
 
           <div>
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9fb0c2]">
-              Party Symbol
+            <div className="mb-1 text-[11px] font-medium text-[#9fb0c2]">
+              Party symbol
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               {PARTY_SYMBOLS.map((s) => {

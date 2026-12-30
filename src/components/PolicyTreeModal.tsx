@@ -273,7 +273,7 @@ export const PolicyTreeModal: React.FC<PolicyTreeModalProps> = ({
                   <div className="flex items-center gap-2 text-xs">
                     <Vote className="h-4 w-4 text-[#f4c84d]" />
                     <span className="font-bold text-[#f5f2eb]">
-                      LIVE REFERENDUM: {refDef.label}
+                      Live referendum: {refDef.label}
                     </span>
                     <span className="text-[#f5f2eb]/65">
                       by {sponsor?.name ?? 'Faction'}
@@ -281,7 +281,7 @@ export const PolicyTreeModal: React.FC<PolicyTreeModalProps> = ({
                   </div>
                   <div className="flex items-center gap-3 font-mono-num text-xs">
                     <span className={yesCount >= activeReferendum.threshold ? 'text-[#7ce0a8] font-bold' : 'text-[#f4c84d] font-bold'}>
-                      {yesCount}/{activeReferendum.threshold} YES needed
+                      {yesCount}/{activeReferendum.threshold} Yes needed
                     </span>
                     <span className="text-[#f5f2eb]/80">{Math.ceil(activeReferendum.remainingSec)}s left</span>
                   </div>
@@ -308,7 +308,7 @@ export const PolicyTreeModal: React.FC<PolicyTreeModalProps> = ({
                         <div className="min-w-0">
                           <div className="truncate font-semibold text-[#f5f2eb]">{p.name}</div>
                           <div
-                            className={`text-[10px] font-medium uppercase ${
+                            className={`text-[10px] font-medium capitalize ${
                               vote === 'yes'
                                 ? 'text-[#7ce0a8]'
                                 : vote === 'no'
@@ -329,7 +329,7 @@ export const PolicyTreeModal: React.FC<PolicyTreeModalProps> = ({
                             }`}
                             title={`Spend ${REFERENDUM_LOBBY_COST.funds}F · ${REFERENDUM_LOBBY_COST.goodwill}GW`}
                           >
-                            {desiredStance === 'yes' ? 'Lobby YES' : 'Oppose NO'}
+                            {desiredStance === 'yes' ? 'Lobby yes' : 'Oppose'}
                           </button>
                         )}
                       </div>
